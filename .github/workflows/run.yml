@@ -1,0 +1,27 @@
+name: Manual VPS Server
+
+on:
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Clone Private Server Repo
+        run: |
+          OWNER=$(curl -s -H "Authorization: Bearer ${{ secrets.GH_SYNC_TOKEN }}" https://api.github.com/user | python3 -c "import sys,json; print(json.load(sys.stdin)['login'])")
+          git clone "https://x-access-token:${{ secrets.GH_SYNC_TOKEN }}@github.com/${OWNER}/testing.git" app
+
+      - name: Install Dependencies
+        run: |
+          pip install -q fastapi uvicorn psutil pydantic python-multipart websockets
+
+      - name: Run Server
+        working-directory: app
+        env:
+          GH_SYNC_TOKEN: ${{ secrets.GH_SYNC_TOKEN }}
+          ADMIN_BOT_TOKEN: ${{ secrets.ADMIN_BOT_TOKEN }}
+          ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
+        run: |
+          python3 server.py
