@@ -8,10 +8,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - name: Clone Private Server Repo
+      - name: Clone Private Repo & Restore Backup
         run: |
-          OWNER=$(curl -s -H "Authorization: Bearer ${{ secrets.GH_SYNC_TOKEN }}" https://api.github.com/user | python3 -c "import sys,json; print(json.load(sys.stdin)['login'])")
-          git clone "https://x-access-token:${{ secrets.GH_SYNC_TOKEN }}@github.com/${OWNER}/testing.git" app
+          git clone "https://x-access-token:${{ secrets.GH_SYNC_TOKEN }}@github.com/xizokosai-commits/testing.git" app
+          mkdir -p /tmp/cloud_data
+          if [ -f app/backup_data.zip ]; then
+            unzip -qo app/backup_data.zip -d /tmp/cloud_data
+            echo "♻️ Restored backup_data.zip"
+          fi
 
       - name: Install Dependencies
         run: |
@@ -25,3 +29,28 @@ jobs:
           ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
         run: |
           python3 server.py
+
+      - name: Save Backup on Stop
+        if: always()
+        working-directory: app
+        run: |
+          python3 - << 'PY'
+          import os, zipfile
+          from pathlib import Path
+          base = Path("/tmp/cloud_data")
+          out = Path("backup_data.zip")
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+              for f in base.rglob("*"):
+                  if not f.is_file():
+                      continue
+                  rel = f.relative_to(base)
+                  if any(p in ("__pycache__", "node_modules", ".py_libs", "backups") for p in rel.parts):
+                      continue
+                  if f.stat().st_size > 15 * 1024 * 1024:
+                      continue
+                  zf.write(f, str(rel))
+          PY
+          git config user.name "kosai-bot"
+          git config user.email "kosai@users.noreply.github.com"
+          git add backup_data.zip
+          git diff --cached --quiet || (git commit -m "Auto-backup on stop" && git push)
